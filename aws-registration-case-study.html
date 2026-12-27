@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Kristen Eagar's AWS architecture review for a university event registration system.">
+<title>University Event Registration on AWS | Kristen Eagar</title>
+<style>
+:root{color-scheme:dark;--bg:#0c1723;--panel:#142536;--line:#3b5267;--text:#eef5fb;--muted:#b8cbdc;--mint:#a0efdc;--gold:#ffd392;background:var(--bg);color:var(--text);font:16px/1.55 system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0}main{max-width:1040px;margin:auto;padding:3rem 1.2rem}h1,h2,h3{line-height:1.15;letter-spacing:-.025em}h1{max-width:800px;font-size:clamp(2.5rem,7vw,5.25rem);margin:.45rem 0 1.25rem}h2{font-size:clamp(1.65rem,4vw,2.4rem);margin:0 0 1rem}h3{margin:0 0 .4rem}p{margin:.6rem 0;color:var(--muted)}a{color:var(--mint)}a:focus-visible,summary:focus-visible{outline:2px solid var(--mint);outline-offset:4px}.byline{color:var(--mint);font-weight:650}.lead{max-width:710px;font-size:1.16rem}section{margin-top:2.7rem}.metrics,.zones,.decisions{display:grid;gap:.8rem}.metrics,.decisions{grid-template-columns:repeat(3,minmax(0,1fr))}.zones{grid-template-columns:repeat(2,minmax(0,1fr))}.metric,.node,.decision,details{border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:1rem}.metric strong{font-size:1.65rem;display:block;color:var(--mint)}figure{margin:0}.diagram{border:1px solid var(--line);border-radius:16px;padding:clamp(.65rem,3vw,1.5rem);text-align:center;background:#0f202e}.node strong{display:block}.node span,.metric span{color:var(--muted);font-size:.92rem}.gateway{border-color:#599686}.db{border-color:#b2915c}.db strong{color:var(--gold)}.edge{display:block;color:var(--mint);padding:.38rem}.region{margin:0 0 .85rem;font-weight:650}figcaption{margin-top:.7rem;color:var(--muted)}details{margin:.55rem 0}summary{cursor:pointer;font-weight:650;color:var(--mint)}footer{margin:2.5rem 0 .5rem;border-top:1px solid var(--line);padding-top:1rem}@media(max-width:680px){main{padding-top:2rem}.decisions{grid-template-columns:1fr}.metric{padding:.65rem}.metric strong{font-size:1.35rem}}@media(max-width:365px){.metrics{grid-template-columns:1fr}}
+</style>
+</head>
+<body><main>
+<header>
+<p class="byline">Kristen Eagar · USF Cloud Solution Architectures</p>
+<h1>University event registration on AWS</h1>
+<p class="lead">An architecture review for a university registration service that ran its application, database, and backups on a single EC2 instance. The proposed design distributes application traffic across two Availability Zones and defines how to recover registration data after a database outage.</p>
+</header>
+<section aria-label="Scenario requirements" class="metrics">
+<div class="metric"><strong>1,000</strong><span>concurrent users at peak</span></div>
+<div class="metric"><strong>4 hours</strong><span>target to restore service</span></div>
+<div class="metric"><strong>24 hours</strong><span>maximum data loss target</span></div>
+</section>
+<section aria-labelledby="architecture">
+<h2 id="architecture">Architecture and traffic flow</h2>
+<figure>
+<div class="diagram">
+<p class="region">One VPC · us-east-1</p>
+<div class="node gateway"><strong>Application Load Balancer</strong><span>Students connect over HTTPS 443 · Public subnets in two Availability Zones</span></div>
+<span class="edge">↓ Application port to healthy targets</span>
+<div class="zones">
+<div class="node"><strong>Availability Zone A</strong><span>EC2 · Private application subnet</span></div>
+<div class="node"><strong>Availability Zone B</strong><span>EC2 · Private application subnet</span></div>
+</div>
+<span class="edge">↓ Both application zones connect over MySQL 3306</span>
+<div class="node db"><strong>Amazon RDS MySQL · Single-AZ</strong><span>One active database · Private subnet group · Automated backups and point-in-time recovery</span></div>
+</div>
+<figcaption>EC2 Auto Scaling keeps a minimum of two application instances. The database remains a single-zone dependency.</figcaption>
+</figure>
+</section>
+<section aria-labelledby="decisions">
+<h2 id="decisions">Design decisions</h2>
+<div class="decisions">
+<article class="decision"><h3>Scale before registration opens</h3><p>Schedule additional application capacity for known peaks and scale with demand. Track application-level registration failures alongside latency and database connections.</p></article>
+<article class="decision"><h3>Protect access and seat counts</h3><p>Restrict network paths with security groups and give administrators individual access through IAM Identity Center with MFA. Use database transactions and constraints to prevent overselling seats.</p></article>
+<article class="decision"><h3>Accept and measure the database risk</h3><p>Start with Single-AZ RDS to manage cost. Time a point-in-time restore and application cutover. Revisit Multi-AZ if recovery results or outage impact warrant it.</p></article>
+</div>
+</section>
+<section aria-labelledby="validation">
+<h2 id="validation">How I would validate the design</h2>
+<details><summary>Peak demand and instance failure</summary><p>Simulate 1,000 concurrent users, record latency and failed registrations, then take one application target out of service and check that the remaining target accepts requests.</p></details>
+<details><summary>Last-seat contention</summary><p>Submit simultaneous requests for the last seat and retry a successful request. Verify the event gains exactly one registration and the retry creates no duplicate.</p></details>
+<details><summary>Database recovery</summary><p>Restore to a new database instance, verify the data and access controls, point the application to the restored endpoint, and confirm a successful registration. Compare elapsed time and recovered records with the recovery targets.</p></details>
+<p>Academic design proposal. Deployment and validation are pending.</p>
+</section>
+<footer><p><a href="https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_VPC.WorkingWithRDSInstanceinaVPC.html">AWS RDS networking reference</a> · <a href="https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_PIT.html">AWS point-in-time restore reference</a></p></footer>
+</main></body>
+</html>
